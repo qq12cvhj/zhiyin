@@ -1,0 +1,15 @@
+# build output
+build/
+.gradle/
+.kotlin/
+*.iml
+.idea/
+local.properties
+
+# local tooling / experiments
+out/
+*.apk
+*.aab
+
+# keep only the bundled sample track
+!app/src/main/assets/musics/
