@@ -89,17 +89,11 @@
                 android:text="@string/section_options"
                 android:textAppearance="?attr/textAppearanceTitleMedium" />
 
-            <HorizontalScrollView
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipGroup"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:scrollbars="none">
-
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/chipGroup"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    app:singleLine="true">
+                android:layout_marginTop="4dp">
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/withVocals"
@@ -125,8 +119,7 @@
                         android:checkable="true"
                         android:checked="true"
                         android:text="@string/chip_gpu" />
-                </com.google.android.material.chip.ChipGroup>
-            </HorizontalScrollView>
+            </com.google.android.material.chip.ChipGroup>
 
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
