@@ -104,10 +104,14 @@ STFT、分段、重叠都在模型内部。把 SPI 定在波形层，两者才�
 
 - GPU delegate 要求模型不能用 `TRANSPOSE_CONV` v4（转换器把 deconv 的 bias 折成第 4
   个输入，GPU 内核只实现到 v3）。`export/export_tflite_gpu.py` 把 bias 留成独立的
-  4 维加法，导出的就是 v1，94 个节点全部能下沉。详见 `PROGRESS.md`。
+  4 维加法，导出的就是 v1，94 个节点全部能下沉。详见 `docs/HISTORY.zh-CN.md`。
 - 以上数字都来自 **release** 构建；debug 构建的 DSP 阶段慢约 10 倍（ART 不内联
   `Math.sqrt`）。
 - htdemucs 做 int8 动态量化会掉约 20dB（相对 fp32 只有 5–11dB SDR），所以没有采用。
+- htdemucs 也成功转成了 TFLite（`export/export_demucs_tflite.py`，2,542 个节点，
+  315.8 MB，和 ONNX 模型对比 SDR 66–110 dB），但**慢 1.6×**（每块 8.96 s vs ONNX
+  Runtime 的 5.6 s），GPU delegate 也编译不了，所以 Demucs 继续用 ONNX Runtime。
+  TFLite 的收益只在 Spleeter 这种纯卷积图上。
 
 ## 许可说明
 

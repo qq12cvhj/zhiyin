@@ -110,11 +110,16 @@ Notes:
 - The GPU delegate needs the model exported without `TRANSPOSE_CONV` v4 (the
   converter folds the deconv bias into a fourth input, which only the CPU kernel
   understands). `export/export_tflite_gpu.py` keeps the bias as a separate rank-4
-  add, which yields v1 and lets all 94 nodes delegate. See `PROGRESS.md`.
+  add, which yields v1 and lets all 94 nodes delegate. See `docs/HISTORY.zh-CN.md`.
 - Those numbers are from a **release** build. Debug builds are ~10× slower in the
   DSP stage because ART does not inline `Math.sqrt` without optimisation.
 - Int8 dynamic-range quantization of htdemucs reduces quality by ~20 dB (5–11 dB
   SDR vs fp32), so it is not shipped.
+- htdemucs also converts to TFLite (`export/export_demucs_tflite.py`, 2 542 nodes,
+  315.8 MB, 66–110 dB SDR against the ONNX model) but is **1.6× slower** than ONNX
+  Runtime on the phone (8.96 s vs 5.6 s per chunk) and the GPU delegate refuses to
+  compile it, so Demucs stays on ONNX Runtime. TFLite only pays off for the
+  conv-only Spleeter graph.
 
 ## Licence note
 

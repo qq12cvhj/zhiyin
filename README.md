@@ -34,6 +34,10 @@ four Demucs stems. Everything runs on the phone: no network, no server.
 | Stems | vocals, accompaniment | vocals, accompaniment | drums, bass, other, vocals |
 | Correctness | SDR 137.9 dB vs reference | 130 dB agreement with CPU | RMS identical to desktop ONNX run |
 
+Demucs is *not* on TFLite: it converts (see `export/README.md`) but runs 1.6× slower
+than ONNX Runtime and the GPU delegate refuses to compile it, so the transformer
+stays on ONNX Runtime.
+
 The GPU path uses LiteRT's ML Drift accelerator with `Precision.FP32`: it is 30 ms
 per segment slower than FP16 but agrees with the CPU output to 130 dB, where FP16
 drops to 50 dB (audible). Output files from the CPU and GPU paths differ by at most

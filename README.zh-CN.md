@@ -24,9 +24,16 @@ Android 端本地音乐分离库。**知音**取"伯牙鼓琴，钟子期听之"
 |---|---|---|
 | 模型体积 | 39 MB（打进 APK） | 316 MB（需下载） |
 | 单个 11.9 秒段 | 314 ms（CPU）/ **64 ms（GPU）** | 5.6 s |
-| 3.5 分钟整曲 | 约 20 秒 | 约 3 分钟 |
+| 3.5 分钟整曲 | 14.8 s（CPU）/ **9.2 s（GPU）** | 约 3 分钟 |
+| 模型加载 | 0.49 s / 0.83 s | 7.3 s |
 | 输出分轨 | 人声、伴奏 | 鼓、贝斯、其他、人声 |
-| 正确性 | 相对官方实现 SDR 130.6 dB | RMS 与桌面 ONNX 推理完全一致 |
+| 正确性 | 相对参考 SDR 137.9 dB（GPU 与 CPU 一致到 130 dB） | RMS 与桌面 ONNX 推理完全一致 |
+
+Demucs **没有**迁到 TFLite：能转（见 `export/README.md`），但比 ONNX Runtime
+慢 1.6×，GPU delegate 也编译不了，所以这套 transformer 继续跑 ONNX Runtime。
+GPU 推理用 LiteRT 的 ML Drift，精度固定 FP32（FP16 快 30 ms/段，但只一致到
+50 dB，能听出来）。以上数字都来自 **release** 构建——debug 构建的 DSP 阶段慢约
+10 倍。
 
 ## 快速开始
 
