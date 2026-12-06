@@ -48,6 +48,11 @@ class MainActivity : Activity() {
     private lateinit var startSeparate: Button
     private lateinit var resultCard: android.view.View
     private lateinit var resultText: TextView
+    private lateinit var previewCard: android.view.View
+    private lateinit var previewVocals: AudioPreviewView
+    private lateinit var previewVocalsLabel: TextView
+    private lateinit var previewBgm: AudioPreviewView
+    private lateinit var previewInfo: TextView
     private lateinit var useGpu: CheckBox
     private lateinit var play: Button
     private lateinit var playVocals: Button
@@ -59,6 +64,22 @@ class MainActivity : Activity() {
     private var backend = Backend.SPLEETER
     private var bgmFile: File? = null
     private var vocalsFile: File? = null
+    private var previewInfoBase: String = ""
+    private var playingVocals = false
+    private val ticker = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            val total = runCatching { p.duration }.getOrDefault(-1)
+            if (total <= 0) return
+            val fraction = (p.currentPosition.toFloat() / total).coerceIn(0f, 1f)
+            previewBgm.setPlayhead(fraction, active = !playingVocals)
+            previewVocals.setPlayhead(fraction, active = playingVocals)
+            previewInfo.text = "%s · 播放中 %s / %s".format(
+                previewInfoBase, clock(p.currentPosition), clock(total),
+            )
+            ui.postDelayed(this, 80)
+        }
+    }
     private var separateStartedAt = 0L
     private var tracks: Array<String> = emptyArray()
     private var busy = false
@@ -82,6 +103,11 @@ class MainActivity : Activity() {
         startSeparate = findViewById(R.id.startSeparate)
         resultCard = findViewById(R.id.resultCard)
         resultText = findViewById(R.id.resultText)
+        previewCard = findViewById(R.id.previewCard)
+        previewVocals = findViewById(R.id.previewVocals)
+        previewVocalsLabel = findViewById(R.id.previewVocalsLabel)
+        previewBgm = findViewById(R.id.previewBgm)
+        previewInfo = findViewById(R.id.previewInfo)
         useGpu = findViewById(R.id.useGpu)
         withVocals = findViewById(R.id.withVocals)
         useFfmpeg = findViewById(R.id.useFfmpeg)
@@ -97,6 +123,19 @@ class MainActivity : Activity() {
             startActivity(Intent(this, RealtimeActivity::class.java))
         }
         startSeparate.setOnClickListener { startSelected() }
+        val seek: (Float) -> Unit = { fraction ->
+            val p = player
+            val total = p?.let { runCatching { it.duration }.getOrDefault(-1) } ?: -1
+            if (p != null && total > 0) {
+                p.seekTo((fraction * total).toInt())
+                previewBgm.setPlayhead(fraction, active = !playingVocals)
+                previewVocals.setPlayhead(fraction, active = playingVocals)
+            } else {
+                status.text = "先点「播放 BGM」或「播放人声」，再点波形跳转"
+            }
+        }
+        previewBgm.onSeek = seek
+        previewVocals.onSeek = seek
         stop.setOnClickListener { stopPlayback() }
         play.setOnClickListener { playBgm() }
         playVocals.setOnClickListener { playVocals() }
@@ -215,12 +254,14 @@ class MainActivity : Activity() {
             progress.visibility = View.VISIBLE
             progress.isIndeterminate = true
             progress.progress = 0
+            previewCard.visibility = View.GONE
             status.text = "解码中…"
         }
 
         val wantVocals = withVocals.isChecked
         val decoder = if (useFfmpeg.isChecked) Decoder.FFMPEG else Decoder.MEDIA_CODEC
         val accelerator = if (useGpu.isChecked) Accelerator.AUTO else Accelerator.CPU
+        // the vocals file also feeds the second preview chart
         val vocalsOut = if (wantVocals) File(filesDir, "$safe-vocals.wav") else null
         val t0 = System.currentTimeMillis()
         val ok = Zhiyin.extract(
@@ -255,12 +296,47 @@ class MainActivity : Activity() {
             play.isEnabled = ok
             playVocals.isEnabled = vocalsFile != null
             resultCard.visibility = if (ok) View.VISIBLE else View.GONE
+            if (ok) loadPreviews(out, vocalsFile)
             if (ok) {
                 resultText.text = buildString {
                     append(out.name).append('\n')
                     vocalsFile?.let { append(it.name).append('\n') }
                     append("仅保存在应用私有目录，未写入公共媒体库")
                 }
+            }
+        }
+    }
+
+    /**
+     * Decodes both stems straight from the sandbox WAVs and draws them.
+     *
+     * Runs on the same single-thread executor as the extraction, so the UI
+     * thread only ever sees the finished arrays.
+     */
+    private fun loadPreviews(bgm: File, vocals: File?) {
+        executor.execute {
+            val bgmData = runCatching { WavReader.readMono(bgm) }.getOrNull()
+            val vocalsData = vocals?.let { runCatching { WavReader.readMono(it) }.getOrNull() }
+            ui.post {
+                val bgmClip = bgmData ?: return@post
+                previewCard.visibility = View.VISIBLE
+                previewBgm.setSamples(bgmClip.samples, bgmClip.sampleRate)
+                val hasVocals = vocalsData != null
+                previewVocalsLabel.visibility = if (hasVocals) View.VISIBLE else View.GONE
+                previewVocals.visibility = if (hasVocals) View.VISIBLE else View.GONE
+                vocalsData?.let { previewVocals.setSamples(it.samples, it.sampleRate) }
+                previewInfoBase = buildString {
+                    append("%.0f 秒".format(bgmClip.samples.size.toDouble() / bgmClip.sampleRate))
+                    if (bgmClip.decimation > 1) {
+                        append(" · 预览按 1/%d 降采样，频谱范围 0–%.1f kHz"
+                            .format(bgmClip.decimation, bgmClip.sampleRate / 2000.0))
+                    } else {
+                        append(" · 频谱范围 0–%.1f kHz".format(bgmClip.sampleRate / 2000.0))
+                    }
+                    append(" · 波形为 30 dB 对数包络（按本轨峰值归一）")
+                    if (!hasVocals) append(" · 勾选「同时导出人声」可对比人声")
+                }
+                previewInfo.text = previewInfoBase
             }
         }
     }
@@ -322,6 +398,7 @@ class MainActivity : Activity() {
     private fun playVocals() {
         val f = vocalsFile ?: return
         stopPlayback()
+        playingVocals = true
         player = MediaPlayer().apply {
             setDataSource(f.absolutePath)
             setOnCompletionListener { stopPlayback() }
@@ -330,11 +407,13 @@ class MainActivity : Activity() {
         }
         stop.isEnabled = true
         status.text = "正在播放 ${f.name}"
+        ui.post(ticker)
     }
 
     private fun playBgm() {
         val f = bgmFile ?: return
         stopPlayback()
+        playingVocals = false
         player = MediaPlayer().apply {
             setDataSource(f.absolutePath)
             setOnCompletionListener { stopPlayback() }
@@ -343,13 +422,21 @@ class MainActivity : Activity() {
         }
         stop.isEnabled = true
         status.text = "正在播放 ${f.name}"
+        ui.post(ticker)
     }
 
     private fun stopPlayback() {
+        ui.removeCallbacks(ticker)
         player?.runCatching { if (isPlaying) stop(); release() }
         player = null
         stop.isEnabled = false
+        previewBgm.setPlayhead(null)
+        previewVocals.setPlayhead(null)
+        if (previewInfoBase.isNotEmpty()) previewInfo.text = previewInfoBase
     }
+
+    private fun clock(ms: Int): String =
+        "%d:%02d".format(ms / 60_000, (ms / 1000) % 60)
 
     private fun setBusy(busy: Boolean, message: String) {
         this.busy = busy

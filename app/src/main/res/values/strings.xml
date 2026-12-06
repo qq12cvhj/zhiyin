@@ -25,6 +25,8 @@
     <string name="btn_play_vocals">播放人声</string>
     <string name="ready">就绪</string>
     <string name="result_title">导出结果</string>
+    <string name="preview_vocals">人声 · 波形 / 频谱</string>
+    <string name="preview_bgm">背景音 · 波形 / 频谱</string>
     <string name="realtime_hint">延迟约 12 秒（模型的感受野），开 GPU 只省电、不降延迟。建议戴耳机。</string>
     <string name="realtime_idle">未开始</string>
     <string name="realtime_start">开始录音</string>
