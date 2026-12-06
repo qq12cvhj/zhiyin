@@ -1,0 +1,138 @@
+# zhiyin
+
+**English** | [简体中文](README.zh-CN.md)
+
+On-device music source separation for Android. **知音** (zhī yīn) is the classical
+Chinese word for *one who understands the sound* — the friend who truly hears
+what is being played.
+
+Given a song, it splits it into a backing track and a lead vocal, or into the
+four Demucs stems. Everything runs on the phone: no network, no server.
+
+> Status: experimental. Validated on a Galaxy S24 Ultra (SM-S9280, Android 16).
+> API may still change.
+
+## What it does
+
+| | |
+|---|---|
+| **Offline** | `Zhiyin.extract(input, output)` — decode a file, write the backing track as 16-bit WAV |
+| **Vocals** | pass `vocalsOutputPath` to get the isolated vocal as well |
+| **Streaming** | `Zhiyin.stream()` — feed live PCM (microphone), receive BGM PCM chunks |
+| **Backends** | Spleeter 2-stems (bundled, ~20× realtime) and Demucs v4 / htdemucs (4 stems, ~1.4× realtime) |
+| **Decoders** | MediaCodec (default) or FFmpeg (about 3.5× faster on MP3) |
+
+## Measured on Galaxy S24 Ultra
+
+| Workload | Spleeter | Demucs v4 |
+|---|---|---|
+| Model size | 39 MB (in APK) | 316 MB (downloaded) |
+| 11.9 s segment | 333 ms | 5.6 s |
+| 3.5 min song, total | ~20 s | ~3 min |
+| Stems | vocals, accompaniment | drums, bass, other, vocals |
+| Correctness | SDR 130.6 dB vs official implementation | RMS identical to desktop ONNX run |
+
+## Quick start
+
+```kotlin
+// build.gradle.kts
+implementation("com.qq12cvhj:zhiyin:0.1.0")
+```
+
+```kotlin
+// backing track only
+Zhiyin.extract("/sdcard/Music/song.mp3", "/sdcard/Music/song-bgm.wav")
+
+// backing track + vocal
+Zhiyin.extract(
+    inputPath = "/sdcard/Music/song.mp3",
+    outputPath = "/sdcard/Music/song-bgm.wav",
+    vocalsOutputPath = "/sdcard/Music/song-vocals.wav",
+    listener = object : ProgressListener {
+        override fun onProgress(stage: Stage, fraction: Float) = updateUi(stage, fraction)
+    },
+)
+```
+
+```kotlin
+// live microphone
+Zhiyin.stream().use { stream ->
+    while (recording) {
+        val n = audioRecord.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING) / 2
+        stream.write(buf, n)?.let { bgm -> audioTrack.write(bgm, 0, bgm.size, AudioTrack.WRITE_BLOCKING) }
+    }
+    stream.finish()?.let { audioTrack.write(it, 0, it.size, AudioTrack.WRITE_BLOCKING) }
+}
+```
+
+No initialisation call is needed: the library obtains the application context
+through a `ContentProvider`.
+
+## Modules
+
+```
+zhiyin/     the library (Android)
+  com.qq12cvhj.zhiyin            facade: Zhiyin / ZhiyinStream / Backend / Decoder / Stage
+  com.qq12cvhj.zhiyin.audio      data and IO: StereoAudio / PcmSource / StemSink / WAV / resampling
+  com.qq12cvhj.zhiyin.spi        contracts: StemSeparator / SeparationModel / Stem / StemRouter
+  com.qq12cvhj.zhiyin.spleeter   implementation: SpleeterEngine / LiteRtModel / SpleeterSeparator
+  com.qq12cvhj.zhiyin.demucs     implementation: DemucsSeparator
+  com.qq12cvhj.zhiyin.internal   platform glue: AudioDecoder / ZhiyinInitializer
+
+app/        demo: track picker, backend switch, realtime microphone page
+```
+
+## Build
+
+```bash
+# needs JDK 17 and Android SDK 34
+./gradlew :app:assembleDebug          # APK
+./gradlew :zhiyin:testDebugUnitTest   # golden tests, no device needed
+```
+
+The unit tests compare the Kotlin DSP against tensors produced by
+`export/dump_golden.py`, which in turn was validated against the official
+Spleeter TensorFlow graph (SDR ≈ 100 dB for the converted model, 137 dB end to end).
+
+## Models and Git LFS
+
+Both model files are tracked with Git LFS:
+
+| file | size |
+|---|---|
+| `zhiyin/src/main/assets/spleeter_2stems_f16.tflite` | 38 MB |
+| `models/htdemucs.onnx` | 302 MB |
+
+```bash
+git lfs install
+git clone https://github.com/qq12cvhj/zhiyin.git
+```
+
+The Spleeter model ships inside the APK. The Demucs model is not: copy it to the
+app's private storage before using `Backend.DEMUCS`:
+
+```bash
+adb push models/htdemucs.onnx /data/local/tmp/
+adb shell run-as com.qq12cvhj.demo mkdir -p /data/user/0/com.qq12cvhj.demo/files
+adb shell run-as com.qq12cvhj.demo cp /data/local/tmp/htdemucs.onnx \
+    /data/user/0/com.qq12cvhj.demo/files/htdemucs.onnx
+```
+
+`./install.sh` automates the install plus this step.
+
+## Documentation
+
+- [docs/API.md](docs/API.md) — public API reference
+- [docs/DESIGN.md](docs/DESIGN.md) — architecture, backends, benchmarks, how to add a backend
+
+## Known limitations
+
+- Streaming latency is one model window (~11.9 s). This is a property of the
+  network (its receptive field spans the whole 512-frame segment), not of the code.
+- GPU/NPU acceleration is not wired up: the ML Drift path fails to compile this
+  graph on Adreno, and the legacy GPU delegate produces wrong output for it.
+- Demucs needs 316 MB of storage and runs at roughly real time on a flagship CPU.
+
+## Licence
+
+Not decided yet.
