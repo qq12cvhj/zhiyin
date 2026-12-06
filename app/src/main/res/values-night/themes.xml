@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.Zhiyin" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#4FD8D6</item>
+        <item name="colorOnPrimary">#003738</item>
+        <item name="colorPrimaryContainer">#005050</item>
+        <item name="colorOnPrimaryContainer">#9CF1EF</item>
+        <item name="colorSecondary">#B0CCCB</item>
+        <item name="colorSecondaryContainer">#324B4B</item>
+        <item name="colorOnSecondaryContainer">#CCE8E7</item>
+        <item name="android:statusBarColor">?attr/colorSurface</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="m">false</item>
+        <item name="android:navigationBarColor">?attr/colorSurface</item>
+    </style>
+</resources>

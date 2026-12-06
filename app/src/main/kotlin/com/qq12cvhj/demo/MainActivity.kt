@@ -3,8 +3,6 @@ package com.qq12cvhj.demo
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
@@ -16,15 +14,12 @@ import android.provider.OpenableColumns
 import android.util.Log
 import android.view.View
 import android.view.animation.DecelerateInterpolator
-import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.Button
-import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
-import android.widget.Spinner
 import android.widget.TextView
 import com.qq12cvhj.zhiyin.Accelerator
 import com.qq12cvhj.zhiyin.Backend
@@ -49,7 +44,10 @@ class MainActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
-    private lateinit var spinner: Spinner
+    private lateinit var trackSelect: android.widget.AutoCompleteTextView
+    private lateinit var startSeparate: Button
+    private lateinit var resultCard: android.view.View
+    private lateinit var resultText: TextView
     private lateinit var useGpu: CheckBox
     private lateinit var play: Button
     private lateinit var playVocals: Button
@@ -65,150 +63,70 @@ class MainActivity : Activity() {
     private var tracks: Array<String> = emptyArray()
     private var busy = false
 
+    /** What the start button will run: a bundled track name or a picked file. */
+    private var pendingAsset: String? = null
+    private var pendingUri: Uri? = null
+    private var pendingLabel: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(buildUi())
+        setContentView(R.layout.activity_main)
+        bindViews()
         loadTracks()
     }
 
-    private fun buildUi(): View {
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad * 2, pad, pad)
-            setBackgroundColor(Color.WHITE)
-        }
-        root.addView(TextView(this).apply {
-            text = "BGM 提取"
-            textSize = 22f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.BLACK)
-        })
+    private fun bindViews() {
+        status = findViewById(R.id.status)
+        progress = findViewById(R.id.progress)
+        trackSelect = findViewById(R.id.trackSelect)
+        startSeparate = findViewById(R.id.startSeparate)
+        resultCard = findViewById(R.id.resultCard)
+        resultText = findViewById(R.id.resultText)
+        useGpu = findViewById(R.id.useGpu)
+        withVocals = findViewById(R.id.withVocals)
+        useFfmpeg = findViewById(R.id.useFfmpeg)
+        backendGroup = findViewById(R.id.backendGroup)
+        play = findViewById(R.id.play)
+        playVocals = findViewById(R.id.playVocals)
+        stop = findViewById(R.id.stop)
 
-        backendGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        val spleeter = RadioButton(this).apply {
-            id = View.generateViewId()
-            text = "Spleeter 2stems · 约 15× 实时（CPU）/ 40× （GPU）"
-            isChecked = true
-            setOnCheckedChangeListener { _, c -> if (c) backend = Backend.SPLEETER }
+        findViewById<View>(R.id.pickFile).setOnClickListener {
+            startActivityForResult(picker(), REQUEST_PICK)
+        }
+        findViewById<View>(R.id.openRealtime).setOnClickListener {
+            startActivity(Intent(this, RealtimeActivity::class.java))
+        }
+        startSeparate.setOnClickListener { startSelected() }
+        stop.setOnClickListener { stopPlayback() }
+        play.setOnClickListener { playBgm() }
+        playVocals.setOnClickListener { playVocals() }
+        backendGroup.setOnCheckedChangeListener { _, id ->
+            backend = if (id == R.id.engineDemucs) Backend.DEMUCS else Backend.SPLEETER
         }
         val demucsAvailable = Zhiyin.isBackendAvailable(Backend.DEMUCS)
-        val demucs = RadioButton(this).apply {
-            id = View.generateViewId()
-            text = if (demucsAvailable) "Demucs v4 · 质量更好 · 约 1.4× 实时"
-                   else "Demucs v4 · 模型未安装"
-            isEnabled = demucsAvailable
-            setOnCheckedChangeListener { _, c -> if (c) backend = Backend.DEMUCS }
+        findViewById<RadioButton>(R.id.engineDemucs).isEnabled = demucsAvailable
+        if (!demucsAvailable) {
+            findViewById<TextView>(R.id.engineDemucsDetail).setText(R.string.engine_demucs_missing)
         }
-        backendGroup.addView(spleeter)
-        backendGroup.addView(demucs)
-        root.addView(backendGroup)
-
-        val options = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        withVocals = CheckBox(this).apply {
-            text = "导出人声"
-            textSize = 13f
-            setTextColor(Color.DKGRAY)
-        }
-        useFfmpeg = CheckBox(this).apply {
-            text = "FFmpeg 解码（实验）"
-            textSize = 13f
-            setTextColor(Color.DKGRAY)
-        }
-        useGpu = CheckBox(this).apply {
-            text = "GPU 加速"
-            textSize = 13f
-            setTextColor(Color.DKGRAY)
-            isChecked = true          // Accelerator.AUTO: GPU when the device has one
-        }
-        options.addView(withVocals)
-        options.addView(useFfmpeg)
-        options.addView(useGpu)
-        root.addView(options)
-
-        root.addView(TextView(this).apply {
-            text = "曲库"
-            textSize = 12f
-            setTextColor(Color.DKGRAY)
-            setPadding(0, pad / 2, 0, pad / 4)
-        })
-
-        spinner = Spinner(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        }
-        root.addView(spinner)
-
-        // filler so the controls stay at the bottom
-        root.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        })
-
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            visibility = View.GONE
-        }
-        root.addView(progress)
-
-        status = TextView(this).apply {
-            text = "就绪"
-            textSize = 13f
-            setTextColor(Color.BLACK)
-            setPadding(0, pad / 4, 0, pad / 4)
-        }
-        root.addView(status)
-
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val other = Button(this).apply {
-            text = "其他文件"
-            setOnClickListener { startActivityForResult(picker(), REQUEST_PICK) }
-        }
-        val realtime = Button(this).apply {
-            text = "实时麦克风"
-            setOnClickListener { startActivity(Intent(this@MainActivity, RealtimeActivity::class.java)) }
-        }
-        stop = Button(this).apply {
-            text = "停止"
-            isEnabled = false
-            setOnClickListener { stopPlayback() }
-        }
-        row1.addView(other, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row1.addView(realtime, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row1.addView(stop, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(row1)
-
-        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        play = Button(this).apply {
-            text = "播放 BGM"
-            isEnabled = false
-            setOnClickListener { playBgm() }
-        }
-        playVocals = Button(this).apply {
-            text = "播放人声"
-            isEnabled = false
-            setOnClickListener { playVocals() }
-        }
-        row2.addView(play, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row2.addView(playVocals, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(row2)
-        return root
     }
 
     private fun loadTracks() {
         tracks = assets.list("musics")?.filter { it.endsWith(".mp3", true) }?.sorted()?.toTypedArray()
             ?: emptyArray()
-        val items = listOf("— 选择一首歌 —") + tracks.toList()
-        spinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item, items
+        val items = tracks.ifEmpty { arrayOf(getString(R.string.pick_track)) }
+        trackSelect.setAdapter(
+            ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
         )
-        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (position == 0 || busy) return
-                startTrack(items[position])
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        trackSelect.setText("", false)          // keep the hint visible
+        trackSelect.setOnItemClickListener { _, _, position, _ ->
+            if (busy) return@setOnItemClickListener
+            val name = items.getOrNull(position) ?: return@setOnItemClickListener
+            pendingAsset = name
+            pendingUri = null
+            pendingLabel = name
+            startSeparate.isEnabled = true
+            status.text = "已选择 $name · 点「开始分离」"
+            resultCard.visibility = View.GONE
         }
     }
 
@@ -237,7 +155,34 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_PICK && resultCode == RESULT_OK) {
-            data?.data?.let { uri -> extractFromUri(uri) }
+            data?.data?.let { uri -> selectUri(uri) }
+        }
+    }
+
+    private fun selectUri(uri: Uri) {
+        val name = runCatching {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
+            }
+        }.getOrNull() ?: "input"
+        pendingAsset = null
+        pendingUri = uri
+        pendingLabel = name
+        trackSelect.setText(name, false)
+        startSeparate.isEnabled = true
+        resultCard.visibility = View.GONE
+        status.text = "已选择 $name · 点「开始分离」"
+    }
+
+    /** Runs the selected track. Nothing happens until the user asks for it. */
+    private fun startSelected() {
+        if (busy) return
+        val uri = pendingUri
+        val asset = pendingAsset
+        when {
+            uri != null -> extractFromUri(uri)
+            asset != null -> startTrack(asset)
+            else -> status.text = "先选一首歌"
         }
     }
 
@@ -261,7 +206,9 @@ class MainActivity : Activity() {
     }
 
     private fun runExtract(inputPath: String, name: String) {
-        val out = File(filesDir, "bgm-${name.hashCode()}.wav")
+        // readable file name instead of a hash: the result card shows it
+        val safe = name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").take(64)
+        val out = File(filesDir, "$safe-bgm.wav")
         val selected = backend
         separateStartedAt = 0L
         ui.post {
@@ -274,7 +221,7 @@ class MainActivity : Activity() {
         val wantVocals = withVocals.isChecked
         val decoder = if (useFfmpeg.isChecked) Decoder.FFMPEG else Decoder.MEDIA_CODEC
         val accelerator = if (useGpu.isChecked) Accelerator.AUTO else Accelerator.CPU
-        val vocalsOut = if (wantVocals) File(filesDir, "vocals-${name.hashCode()}.wav") else null
+        val vocalsOut = if (wantVocals) File(filesDir, "$safe-vocals.wav") else null
         val t0 = System.currentTimeMillis()
         val ok = Zhiyin.extract(
             inputPath = inputPath,
@@ -292,8 +239,6 @@ class MainActivity : Activity() {
 
         bgmFile = if (ok) out else null
         vocalsFile = if (ok && vocalsOut != null && vocalsOut.length() > 44) vocalsOut else null
-        if (ok) exportToMusic(out, "$name-bgm")
-        vocalsFile?.let { exportToMusic(it, "$name-vocals") }
         ui.post {
             animator?.cancel()
             progress.isIndeterminate = false
@@ -309,6 +254,14 @@ class MainActivity : Activity() {
             }
             play.isEnabled = ok
             playVocals.isEnabled = vocalsFile != null
+            resultCard.visibility = if (ok) View.VISIBLE else View.GONE
+            if (ok) {
+                resultText.text = buildString {
+                    append(out.name).append('\n')
+                    vocalsFile?.let { append(it.name).append('\n') }
+                    append("仅保存在应用私有目录，未写入公共媒体库")
+                }
+            }
         }
     }
 
@@ -366,22 +319,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun exportToMusic(src: File, name: String) {
-        runCatching {
-            val values = android.content.ContentValues().apply {
-                put(android.provider.MediaStore.Audio.Media.DISPLAY_NAME, "$name-bgm.wav")
-                put(android.provider.MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
-                put(android.provider.MediaStore.Audio.Media.RELATIVE_PATH, "Music/Spleeter")
-                put(android.provider.MediaStore.Audio.Media.IS_PENDING, 1)
-            }
-            val uri = contentResolver.insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return
-            contentResolver.openOutputStream(uri)?.use { out -> src.inputStream().use { it.copyTo(out) } }
-            values.clear()
-            values.put(android.provider.MediaStore.Audio.Media.IS_PENDING, 0)
-            contentResolver.update(uri, values, null, null)
-        }.onFailure { Log.w(TAG, "export failed", it) }
-    }
-
     private fun playVocals() {
         val f = vocalsFile ?: return
         stopPlayback()
@@ -416,7 +353,8 @@ class MainActivity : Activity() {
 
     private fun setBusy(busy: Boolean, message: String) {
         this.busy = busy
-        spinner.isEnabled = !busy
+        trackSelect.isEnabled = !busy
+        startSeparate.isEnabled = !busy && pendingLabel != null
         backendGroup.isEnabled = !busy
         status.text = message
     }

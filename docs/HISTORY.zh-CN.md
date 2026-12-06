@@ -263,6 +263,7 @@ Spleeter 是 20× → 约 12 秒。差 240 倍，这是模型结构决定的（2
 **人声输出**：`Bgm.extract(..., vocalsOutputPath = "...")`（默认 null = 只要 BGM）。
 底层 `BgmRoutingSink` 本来就把人声单独路由出去了，之前丢进了 DiscardSink，现在可落盘。
 App 里加了「同时导出人声」勾选框 + 「播放人声」按钮，两个文件都导出到 `Music/Spleeter/`。
+（后来改成只写应用私有目录，见文末「Demo 界面改版」。）
 
 **ffmpeg 状态**：仍然关闭（`AudioDecoder.USE_FFMPEG = false`）。
 调用返回 code=1，错误文本未取到；RxFFmpeg 4.3.0 的 so 已在包内（16.3MB）。
@@ -381,3 +382,22 @@ TFLite CPU 慢的原因很明确：htdemucs 是 transformer/卷积混合体，OR
 `litert-torch` 要求 `torch<2.15`，默认会拉 CUDA 版（1.1 GB 下载）。用
 `--index-url https://download.pytorch.org/whl/cpu` 装 CPU 轮子只要 196 MB。
 另外它会升级 numpy 到 2.4，把同环境里的 `onnx2tf`/TF 弄坏——转换环境最好单独建。
+
+## 2026-12-06 Demo 界面改版 + 两处交互修正
+
+界面换成 Material 3（`material:1.12.0` + `Theme.Zhiyin`，日/夜间自动），不再用代码拼
+`LinearLayout`：
+
+- App bar「知音 · BGM 提取」，分离引擎做成卡片（单选 + 说明文字）
+- 选项改成 filter chip：同时导出人声 / FFmpeg 解码 / GPU 加速
+- 曲库改成 `TextInputLayout` 的露底下拉框，不再是旧 Spinner
+- 底部固定操作区：`LinearProgressIndicator` + 状态行 + 「开始分离」/「停止」/「其他文件」「实时麦克风」
+- 导出结果单独一张卡片，只在这时才出现播放按钮
+
+两处交互修正（用户要求）：
+
+1. **不再往公共媒体库写文件。** 去掉了 `MediaStore` 导出，伴奏/人声只落在
+   `filesDir`，路径与文件名显示在结果卡片上。之前每次分离都会在
+   `Music/Spleeter/` 留一份拷贝。
+2. **选中曲子不再立刻开始分离。** 下拉选曲 / 挑文件只记录选择并点亮「开始分离」，
+   真正跑要按按钮。文件名也从 `bgm-<hash>.wav` 换成 `<曲名>-bgm.wav`。

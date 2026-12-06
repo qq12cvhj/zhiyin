@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_title">知音 · BGM 提取</string>
+    <string name="app_subtitle">端侧音源分离 · Spleeter / Demucs</string>
+    <string name="realtime_title">实时麦克风</string>
+    <string name="realtime_subtitle">采集 → 推理 → 播放，三个线程</string>
+    <string name="section_engine">分离引擎</string>
+    <string name="section_options">选项</string>
+    <string name="section_track">曲库</string>
+    <string name="engine_spleeter">Spleeter 2stems</string>
+    <string name="engine_spleeter_detail">人声 + 伴奏 · CPU 约 15×，GPU 约 40× 实时</string>
+    <string name="engine_demucs">Demucs v4</string>
+    <string name="engine_demucs_detail">4 轨 · 质量更好 · 约 1.4× 实时</string>
+    <string name="engine_demucs_missing">4 轨 · 模型未安装</string>
+    <string name="chip_vocals">同时导出人声</string>
+    <string name="chip_ffmpeg">FFmpeg 解码</string>
+    <string name="chip_gpu">GPU 加速</string>
+    <string name="pick_track">选择一首歌</string>
+    <string name="pick_track_hint">从内置曲库选，或点「其他文件」</string>
+    <string name="btn_other_file">其他文件</string>
+    <string name="btn_start">开始分离</string>
+    <string name="btn_realtime">实时麦克风</string>
+    <string name="btn_stop">停止</string>
+    <string name="btn_play_bgm">播放 BGM</string>
+    <string name="btn_play_vocals">播放人声</string>
+    <string name="ready">就绪</string>
+    <string name="result_title">导出结果</string>
+    <string name="realtime_hint">延迟约 12 秒（模型的感受野），开 GPU 只省电、不降延迟。建议戴耳机。</string>
+    <string name="realtime_idle">未开始</string>
+    <string name="realtime_start">开始录音</string>
+</resources>

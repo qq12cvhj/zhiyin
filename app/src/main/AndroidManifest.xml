@@ -6,7 +6,7 @@
     <application
         android:allowBackup="false"
         android:label="Spleeter Demo"
-        android:theme="@android:style/Theme.Material.Light">
+        android:theme="@style/Theme.Zhiyin">
 
         <!-- LiteRT's GPU accelerator goes through the vendor OpenCL driver.
              Android 11+ only lets an app dlopen these if it declares them. -->

@@ -3,8 +3,6 @@ package com.qq12cvhj.demo
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -14,10 +12,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.qq12cvhj.zhiyin.Accelerator
@@ -78,65 +74,14 @@ class RealtimeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(buildUi())
-    }
-
-    private fun buildUi(): View {
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad * 2, pad, pad)
-            setBackgroundColor(Color.WHITE)
-        }
-        root.addView(TextView(this).apply {
-            text = "实时麦克风提取"
-            textSize = 22f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.BLACK)
-        })
-        root.addView(TextView(this).apply {
-            text = "采集 / 推理 / 播放 三个线程 · 延迟约 12 秒\n建议戴耳机，否则外放会被麦克风收回去"
-            textSize = 12f
-            setTextColor(Color.DKGRAY)
-            setPadding(0, pad / 4, 0, pad)
-        })
-
-        useGpu = CheckBox(this).apply {
-            text = "GPU 加速（不改变延迟，只是省 CPU / 省电）"
-            textSize = 13f
-            setTextColor(Color.DKGRAY)
-            isChecked = true
-        }
-        root.addView(useGpu)
-
-        status = TextView(this).apply {
-            text = "未开始"
-            textSize = 14f
-            setTextColor(Color.BLACK)
-            setPadding(0, pad / 2, 0, pad / 4)
-        }
-        root.addView(status)
-
-        metrics = TextView(this).apply {
-            text = ""
-            textSize = 12f
-            setTextColor(Color.DKGRAY)
-            setPadding(0, 0, 0, pad)
-        }
-        root.addView(metrics)
-
-        startButton = Button(this).apply {
-            text = "开始录音"
-            setOnClickListener { start() }
-        }
-        stopButton = Button(this).apply {
-            text = "停止"
-            isEnabled = false
-            setOnClickListener { stop() }
-        }
-        root.addView(startButton)
-        root.addView(stopButton)
-        return root
+        setContentView(R.layout.activity_realtime)
+        status = findViewById(R.id.status)
+        metrics = findViewById(R.id.metrics)
+        useGpu = findViewById(R.id.useGpu)
+        startButton = findViewById(R.id.startButton)
+        stopButton = findViewById(R.id.stopButton)
+        startButton.setOnClickListener { start() }
+        stopButton.setOnClickListener { stop() }
     }
 
     private fun start() {
