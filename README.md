@@ -124,6 +124,7 @@ adb shell run-as com.qq12cvhj.demo cp /data/local/tmp/htdemucs.onnx \
 
 - [docs/API.md](docs/API.md) — public API reference
 - [docs/DESIGN.md](docs/DESIGN.md) — architecture, backends, benchmarks, how to add a backend
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — models, runtimes and their licences
 
 ## Known limitations
 
@@ -135,4 +136,12 @@ adb shell run-as com.qq12cvhj.demo cp /data/local/tmp/htdemucs.onnx \
 
 ## Licence
 
-Not decided yet.
+This repository is [MIT](LICENSE).
+
+It stands on other people's work: Spleeter (Deezer) and Demucs (Meta) are MIT,
+TensorFlow Lite and Kotlin are Apache-2.0, JTransforms is BSD-2-Clause, and the
+FFmpeg build bundled inside RxFFmpeg is a **GPL** combination (x264 + fdk-aac).
+
+That last one matters if you hand a built APK to someone: the FFmpeg `.so` is
+packaged unconditionally, so the APK carries GPL obligations. Read
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before publishing a build.

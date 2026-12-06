@@ -112,6 +112,12 @@ Notes:
 - Int8 dynamic-range quantization of htdemucs reduces quality by ~20 dB (5–11 dB
   SDR vs fp32), so it is not shipped.
 
+## Licence note
+
+The code here is MIT. Spleeter and Demucs are MIT as well, but the FFmpeg binary
+packaged by RxFFmpeg is GPL (x264 + fdk-aac), so redistributing a built APK is a
+licensing decision, not just a technical one. See `THIRD_PARTY_NOTICES.md`.
+
 ## Known limitations
 
 - **Streaming latency is ~11.9 s.** The U-Net's receptive field spans the whole

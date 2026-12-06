@@ -118,6 +118,7 @@ adb shell run-as com.qq12cvhj.demo cp /data/local/tmp/htdemucs.onnx \
 
 - [docs/API.zh-CN.md](docs/API.zh-CN.md) —— 公共 API 参考
 - [docs/DESIGN.zh-CN.md](docs/DESIGN.zh-CN.md) —— 架构、后端、基准、如何新增后端
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) —— 模型、运行时及各自许可
 
 ## 已知限制
 
@@ -129,4 +130,11 @@ adb shell run-as com.qq12cvhj.demo cp /data/local/tmp/htdemucs.onnx \
 
 ## 许可
 
-待定。
+- **本仓库代码：[MIT](LICENSE)**
+- **模型**：Spleeter（Deezer）与 Demucs（Meta）都是 MIT，权重按原许可再分发；
+  TensorFlow Lite、Kotlin 为 Apache-2.0，JTransforms 为 BSD-2-Clause。
+- **FFmpeg（RxFFmpeg 内置）是 GPL 组合**（x264 + fdk-aac）：它的 `.so` 被无条件
+  打进包，所以**你自己构建的 APK 一旦分发出去就带有 GPL 义务**。
+
+本项目的定位是个人开源学习；读一下 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+再决定要不要发布构建产物。

@@ -105,6 +105,12 @@ STFT、分段、重叠都在模型内部。把 SPI 定在波形层，两者才�
 - 关掉 XNNPACK 让 Spleeter 图**快 2.7 倍**（938 → 333 ms），现在默认关闭。
 - htdemucs 做 int8 动态量化会掉约 20dB（相对 fp32 只有 5–11dB SDR），所以没有采用。
 
+## 许可说明
+
+本项目的代码是 MIT；Spleeter 与 Demucs 也是 MIT。但 RxFFmpeg 打包的 FFmpeg 二进制
+是 GPL（x264 + fdk-aac），所以"要不要分发 APK"不只是技术问题。详见
+`THIRD_PARTY_NOTICES.md`。
+
 ## 已知限制
 
 - **流式延迟约 11.9 秒**。U-Net 的感受野覆盖整个 512 帧段，需要这么多未来上下文。
