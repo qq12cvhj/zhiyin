@@ -36,10 +36,10 @@ dependencies {
     implementation("com.github.wendykierp:JTransforms:3.1")
     testImplementation("junit:junit:4.13.2")
 
-    // Spleeter backend
-    implementation("org.tensorflow:tensorflow-lite:2.16.1")
-    implementation("org.tensorflow:tensorflow-lite-gpu:2.16.1")
-    implementation("org.tensorflow:tensorflow-lite-gpu-api:2.16.1")
+    // Spleeter backend. LiteRT (not org.tensorflow:tensorflow-lite) because the
+    // GPU accelerator only ships there: 60 ms/segment instead of 374 ms.
+    implementation("com.google.ai.edge.litert:litert:2.4.1")
+    implementation("com.google.ai.edge.litert:litert-gpu:2.4.1")
 
     // Demucs backend
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")

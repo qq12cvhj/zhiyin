@@ -19,7 +19,7 @@ networks and weights are not.
 
 | Component | Version | Licence |
 |---|---|---|
-| [TensorFlow Lite](https://www.tensorflow.org/lite) | 2.16.1 | Apache-2.0 |
+| [LiteRT](https://github.com/google-ai-edge/LiteRT) | 2.4.1 (runtime + GPU accelerator) | Apache-2.0 |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | 1.32.0 | MIT |
 | [JTransforms](https://github.com/wendykierp/JTransforms) | 3.1 | BSD-2-Clause |
 | [RxFFmpeg](https://github.com/microshow/RxFFmpeg) | 4.3.0 | Apache-2.0 **wrapper**, see below |

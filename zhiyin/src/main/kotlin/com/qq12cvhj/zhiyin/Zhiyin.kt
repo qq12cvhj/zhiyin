@@ -24,6 +24,18 @@ enum class Backend {
     DEMUCS,
 }
 
+/** Which compute unit runs the model. */
+enum class Accelerator {
+    /** GPU when the device has a working delegate, else CPU. */
+    AUTO,
+
+    /** Always CPU: slower but lowest power, and no GPU warm-up. */
+    CPU,
+
+    /** Force GPU; throws instead of silently falling back. */
+    GPU,
+}
+
 /** Which decoder turns the input file into PCM. */
 enum class Decoder {
     /** Platform MediaCodec, works for everything Android can play. */
@@ -70,6 +82,7 @@ object Zhiyin {
      *
      * @param outputPath where the backing track is written (16-bit WAV)
      * @param vocalsOutputPath when non-null, the isolated vocal is written there too
+     * @param accelerator compute unit for the model; [Accelerator.CPU] for comparison
      * @return true when the file was written
      */
     fun extract(
@@ -78,6 +91,7 @@ object Zhiyin {
         backend: Backend = Backend.SPLEETER,
         decoder: Decoder = Decoder.MEDIA_CODEC,
         vocalsOutputPath: String? = null,
+        accelerator: Accelerator = Accelerator.AUTO,
         listener: ProgressListener? = null,
     ): Boolean {
         val context = requireContext()
@@ -106,7 +120,7 @@ object Zhiyin {
                 vocalsFile?.let { WavStemSink(listOf(it)) } ?: DiscardSink
 
             listener?.onProgress(Stage.LOADING, 0f)
-            val separator = newSeparator(context, backend)
+            val separator = newSeparator(context, backend, accelerator)
             listener?.onProgress(Stage.SEPARATING, 0f)
 
             val router = StemRouter(separator.stems.map { it.id }, vocalsSink, bgmSink)
@@ -136,9 +150,9 @@ object Zhiyin {
      * Opens a live BGM stream. Feed interleaved stereo float PCM at 44.1 kHz;
      * every [ZhiyinStream.write] returns the BGM for whatever became final.
      */
-    fun stream(): ZhiyinStream {
+    fun stream(accelerator: Accelerator = Accelerator.AUTO): ZhiyinStream {
         val context = requireContext()
-        val engine = SpleeterEngine(newModel(context), threads = 4)
+        val engine = SpleeterEngine(newModel(context, accelerator), threads = 4)
         return ZhiyinStream(StreamingSeparator(engine, intArrayOf(BACKGROUND_STEM)))
     }
 
@@ -148,11 +162,20 @@ object Zhiyin {
         Backend.DEMUCS -> appContext?.let { demucsModel(it).isFile } ?: false
     }
 
-    private fun newModel(context: Context) =
-        LiteRtModel.fromAsset(context, MODEL_ASSET, listOf("vocals", "accompaniment"), threads = 4)
+    private fun newModel(context: Context, accelerator: Accelerator) =
+        LiteRtModel.fromAsset(
+            context, MODEL_ASSET, listOf("vocals", "accompaniment"),
+            threads = 4, mode = accelerator.toMode(),
+        )
 
-    private fun newSeparator(context: Context, backend: Backend) = when (backend) {
-        Backend.SPLEETER -> SpleeterSeparator(newModel(context))
+    private fun Accelerator.toMode(): LiteRtModel.Mode = when (this) {
+        Accelerator.AUTO -> LiteRtModel.Mode.AUTO
+        Accelerator.CPU -> LiteRtModel.Mode.CPU
+        Accelerator.GPU -> LiteRtModel.Mode.GPU
+    }
+
+    private fun newSeparator(context: Context, backend: Backend, accelerator: Accelerator) = when (backend) {
+        Backend.SPLEETER -> SpleeterSeparator(newModel(context, accelerator))
         Backend.DEMUCS -> {
             val model = demucsModel(context)
             require(model.isFile) { "Demucs model missing: ${model.absolutePath}" }

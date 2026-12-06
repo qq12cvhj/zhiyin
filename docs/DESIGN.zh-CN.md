@@ -57,7 +57,7 @@ STFT、分段、重叠都在模型内部。把 SPI 定在波形层，两者才�
 
 | 后端 | 运行时 | 模型 | 分轨 | 速度（S24 Ultra） |
 |---|---|---|---|---|
-| `SPLEETER` | TFLite 2.16 | 39MB，2 轨 U-Net | 人声、伴奏 | 约 20× 实时 |
+| `SPLEETER` | LiteRT 2.4（CPU 或 GPU） | 39MB，2 轨 U-Net | 人声、伴奏 | CPU 约 15×、GPU 约 24× 实时 |
 | `DEMUCS` | ONNX Runtime 1.32 | 316MB，htdemucs v4 | 鼓、贝斯、其他、人声 | 约 1.4× 实时 |
 
 "伴奏"被定义为"人声以外的全部"，所以 4 轨后端会由 `StemRouter` 求和归一，
@@ -95,14 +95,18 @@ STFT、分段、重叠都在模型内部。把 SPI 定在波形层，两者才�
 | 负载 | Spleeter | Demucs |
 |---|---|---|
 | 模型加载 | 0.25 s | 7.3 s |
-| 单个 11.9 秒段（仅模型） | 333 ms | 5.6 s |
+| 单个 11.9 秒段（仅模型） | 314 ms（CPU）/ 64 ms（GPU） | 5.6 s |
 | 21.8 秒片段（整链路） | 1.05 s | — |
 | 3.5 分钟整曲（整链路） | 约 20 s | 约 3 分钟 |
 | 解码 3.5 分钟 MP3 | 2.5 s（MediaCodec）/ 0.73 s（FFmpeg） | 相同 |
 
 几点说明：
 
-- 关掉 XNNPACK 让 Spleeter 图**快 2.7 倍**（938 → 333 ms），现在默认关闭。
+- GPU delegate 要求模型不能用 `TRANSPOSE_CONV` v4（转换器把 deconv 的 bias 折成第 4
+  个输入，GPU 内核只实现到 v3）。`export/export_tflite_gpu.py` 把 bias 留成独立的
+  4 维加法，导出的就是 v1，94 个节点全部能下沉。详见 `PROGRESS.md`。
+- 以上数字都来自 **release** 构建；debug 构建的 DSP 阶段慢约 10 倍（ART 不内联
+  `Math.sqrt`）。
 - htdemucs 做 int8 动态量化会掉约 20dB（相对 fp32 只有 5–11dB SDR），所以没有采用。
 
 ## 许可说明

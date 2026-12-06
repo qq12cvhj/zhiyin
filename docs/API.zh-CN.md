@@ -22,6 +22,7 @@ object Zhiyin {
         backend: Backend = Backend.SPLEETER,
         decoder: Decoder = Decoder.MEDIA_CODEC,
         vocalsOutputPath: String? = null,
+        accelerator: Accelerator = Accelerator.AUTO,
         listener: ProgressListener? = null,
     ): Boolean
 }
@@ -104,7 +105,27 @@ Zhiyin.stream().use { s ->
 
 ---
 
-## 3. 解码器
+## 3. 加速器
+
+```kotlin
+enum class Accelerator { AUTO, CPU, GPU }
+```
+
+`Zhiyin.extract(..., accelerator = Accelerator.AUTO)` 和
+`Zhiyin.stream(accelerator = ...)`。只有 Spleeter 后端会用到它；Demucs 走
+ONNX Runtime，不受影响。
+
+- `AUTO`（默认）—— 有可用的 GPU delegate 就用，失败自动回退 CPU。Galaxy S24
+  Ultra 上单个模型段从 314 ms 降到 64 ms。
+- `CPU` —— 4 线程，功耗最低，没有 GPU 预热开销（0.49 s vs 0.83 s）。
+- `GPU` —— 强制 GPU，失败直接抛异常而不回退，免得基准测试悄悄测成了 CPU。
+
+GPU 精度固定 FP32。FP16 每段快 30 ms，但和 CPU 结果只能一致到 50 dB（FP32 是
+130 dB），是能听出来的差别。
+
+---
+
+## 4. 解码器
 
 ```kotlin
 enum class Decoder { MEDIA_CODEC, FFMPEG }
@@ -117,7 +138,7 @@ enum class Decoder { MEDIA_CODEC, FFMPEG }
 
 ---
 
-## 4. 进度回调
+## 5. 进度回调
 
 ```kotlin
 enum class Stage { DECODING, LOADING, SEPARATING, DONE }
@@ -147,7 +168,7 @@ fun interface ProgressListener {
 
 ---
 
-## 5. 后端与模型放置
+## 6. 后端与模型放置
 
 ```kotlin
 enum class Backend { SPLEETER, DEMUCS }
@@ -165,7 +186,7 @@ Zhiyin.isBackendAvailable(Backend.DEMUCS)   // ONNX 文件存在时为 true
 
 ---
 
-## 6. 内部结构（不对外）
+## 7. 内部结构（不对外）
 
 ```
 :zhiyin    唯一的库模块

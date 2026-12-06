@@ -61,7 +61,7 @@ the output, which is carried over. That is why:
 
 | backend | runtime | model | stems | speed (S24 Ultra) |
 |---|---|---|---|---|
-| `SPLEETER` | TFLite 2.16 | 39 MB, 2-stem U-Net | vocals, accompaniment | ≈ 20× realtime |
+| `SPLEETER` | LiteRT 2.4 (CPU or GPU) | 39 MB, 2-stem U-Net | vocals, accompaniment | ≈ 15× realtime CPU, ≈ 24× GPU |
 | `DEMUCS` | ONNX Runtime 1.32 | 316 MB, htdemucs v4 | drums, bass, other, vocals | ≈ 1.4× realtime |
 
 The backing track is defined as "everything except vocals", so a 4-stem backend is
@@ -100,15 +100,19 @@ Two paths, selected with `Decoder`:
 | workload | Spleeter | Demucs |
 |---|---|---|
 | model load | 0.25 s | 7.3 s |
-| 11.9 s segment (model only) | 333 ms | 5.6 s |
+| 11.9 s segment (model only) | 314 ms CPU / 64 ms GPU | 5.6 s |
 | 21.8 s clip, whole pipeline | 1.05 s | — |
-| 3.5 min song, whole pipeline | ≈ 20 s | ≈ 3 min |
+| 3.5 min song, whole pipeline | 14.8 s CPU / 9.2 s GPU | ≈ 3 min |
 | decode 3.5 min MP3 | 2.5 s (MediaCodec) / 0.73 s (FFmpeg) | same |
 
 Notes:
 
-- Disabling XNNPACK made the Spleeter graph **2.7× faster** (938 → 333 ms); it is
-  off by default.
+- The GPU delegate needs the model exported without `TRANSPOSE_CONV` v4 (the
+  converter folds the deconv bias into a fourth input, which only the CPU kernel
+  understands). `export/export_tflite_gpu.py` keeps the bias as a separate rank-4
+  add, which yields v1 and lets all 94 nodes delegate. See `PROGRESS.md`.
+- Those numbers are from a **release** build. Debug builds are ~10× slower in the
+  DSP stage because ART does not inline `Math.sqrt` without optimisation.
 - Int8 dynamic-range quantization of htdemucs reduces quality by ~20 dB (5–11 dB
   SDR vs fp32), so it is not shipped.
 

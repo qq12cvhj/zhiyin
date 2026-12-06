@@ -14,7 +14,8 @@ Android 端本地音乐分离库。**知音**取"伯牙鼓琴，钟子期听之"
 | **离线提取** | `Zhiyin.extract(输入, 输出)` —— 解码文件，把伴奏写成 16bit WAV |
 | **人声** | 多传一个 `vocalsOutputPath`，同时导出人声 |
 | **流式** | `Zhiyin.stream()` —— 喂实时 PCM（麦克风），吐 BGM PCM |
-| **后端** | Spleeter 2 轨（内置，约 20× 实时）、Demucs v4 / htdemucs（4 轨，约 1.4× 实时） |
+| **后端** | Spleeter 2 轨（内置，GPU 下约 24× 实时）、Demucs v4 / htdemucs（4 轨，约 1.4× 实时） |
+| **加速器** | `AUTO`（有可用 GPU 就用）、`CPU`、`GPU` |
 | **解码器** | MediaCodec（默认）或 FFmpeg（MP3 上快约 3.5 倍） |
 
 ## 实测（Galaxy S24 Ultra）
@@ -22,7 +23,7 @@ Android 端本地音乐分离库。**知音**取"伯牙鼓琴，钟子期听之"
 | 项目 | Spleeter | Demucs v4 |
 |---|---|---|
 | 模型体积 | 39 MB（打进 APK） | 316 MB（需下载） |
-| 单个 11.9 秒段 | 333 ms | 5.6 s |
+| 单个 11.9 秒段 | 314 ms（CPU）/ **64 ms（GPU）** | 5.6 s |
 | 3.5 分钟整曲 | 约 20 秒 | 约 3 分钟 |
 | 输出分轨 | 人声、伴奏 | 鼓、贝斯、其他、人声 |
 | 正确性 | 相对官方实现 SDR 130.6 dB | RMS 与桌面 ONNX 推理完全一致 |

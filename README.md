@@ -19,18 +19,29 @@ four Demucs stems. Everything runs on the phone: no network, no server.
 | **Offline** | `Zhiyin.extract(input, output)` — decode a file, write the backing track as 16-bit WAV |
 | **Vocals** | pass `vocalsOutputPath` to get the isolated vocal as well |
 | **Streaming** | `Zhiyin.stream()` — feed live PCM (microphone), receive BGM PCM chunks |
-| **Backends** | Spleeter 2-stems (bundled, ~20× realtime) and Demucs v4 / htdemucs (4 stems, ~1.4× realtime) |
+| **Backends** | Spleeter 2-stems (bundled, ~24× realtime on GPU) and Demucs v4 / htdemucs (4 stems, ~1.4× realtime) |
+| **Accelerators** | `AUTO` (GPU if the device supports it), `CPU`, `GPU` |
 | **Decoders** | MediaCodec (default) or FFmpeg (about 3.5× faster on MP3) |
 
 ## Measured on Galaxy S24 Ultra
 
-| Workload | Spleeter | Demucs v4 |
-|---|---|---|
-| Model size | 39 MB (in APK) | 316 MB (downloaded) |
-| 11.9 s segment | 333 ms | 5.6 s |
-| 3.5 min song, total | ~20 s | ~3 min |
-| Stems | vocals, accompaniment | drums, bass, other, vocals |
-| Correctness | SDR 130.6 dB vs official implementation | RMS identical to desktop ONNX run |
+| Workload | Spleeter (CPU) | Spleeter (GPU) | Demucs v4 |
+|---|---|---|---|
+| Model size | 39 MB (in APK) | same model | 316 MB (downloaded) |
+| 11.9 s segment | 314 ms | **64 ms** | 5.6 s |
+| 3.5 min song, total | 14.8 s | **9.2 s** | ~3 min |
+| Model load | 0.49 s | 0.83 s | 7.3 s |
+| Stems | vocals, accompaniment | vocals, accompaniment | drums, bass, other, vocals |
+| Correctness | SDR 137.9 dB vs reference | 130 dB agreement with CPU | RMS identical to desktop ONNX run |
+
+The GPU path uses LiteRT's ML Drift accelerator with `Precision.FP32`: it is 30 ms
+per segment slower than FP16 but agrees with the CPU output to 130 dB, where FP16
+drops to 50 dB (audible). Output files from the CPU and GPU paths differ by at most
+3e-5 (−90 dBFS).
+
+Benchmarks are measured with a **release** build. A debuggable build is about 10×
+slower in the DSP stage — ART does not inline `Math.sqrt` when it may not optimise —
+so numbers from `assembleDebug` are meaningless.
 
 ## Quick start
 

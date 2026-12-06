@@ -1,144 +1,138 @@
 package com.qq12cvhj.zhiyin.spleeter
 
 import android.content.Context
+import com.google.ai.edge.litert.Accelerator
+import com.google.ai.edge.litert.CompiledModel
+import com.google.ai.edge.litert.Environment
+import com.google.ai.edge.litert.TensorBuffer
 import com.qq12cvhj.zhiyin.spi.SeparationModel
-import com.qq12cvhj.zhiyin.spleeter.SpleeterParams
-import org.tensorflow.lite.Interpreter
-import org.tensorflow.lite.gpu.GpuDelegate
-import java.io.FileInputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.MappedByteBuffer
-import java.nio.channels.FileChannel
+import java.io.File
 
 /**
- * TFLite backend for the spleeter U-Net (CPU or GPU).
+ * LiteRT backend for the spleeter U-Net (CPU or GPU).
  *
  * The model is memory-mapped straight out of the APK (`noCompress "tflite"`),
- * so no 39 MB copy to the data directory is needed. Inference uses direct
- * [ByteBuffer]s to avoid allocating a boxed 4-D float array per call.
+ * so no 39 MB copy to the data directory is needed. Inference goes through
+ * [TensorBuffer]s, which keeps the float arrays flat instead of boxed.
+ *
+ * ## Why LiteRT and not `org.tensorflow:tensorflow-lite`
+ *
+ * The GPU accelerator (ML Drift) is what makes this model 6x faster on a phone,
+ * and it only ships with the LiteRT artifacts. Two model details matter for it:
+ * the graph must not use `TRANSPOSE_CONV` v4 (the converter fuses the Keras
+ * deconv bias into a fourth input, which only the CPU kernel supports), and the
+ * delegate refuses to compile a graph that is split across partitions. Both are
+ * handled at export time (`export/export_tflite_gpu.py`).
  */
 class LiteRtModel private constructor(
-    private val interpreter: Interpreter,
-    private val gpuDelegate: GpuDelegate?,
+    private val model: CompiledModel,
+    private val environment: Environment,
+    private val inputBuffer: TensorBuffer,
+    private val outputBuffers: List<TensorBuffer>,
     override val instruments: List<String>,
+    /** Accelerator actually in use: `"gpu"` or `"cpu"`. */
+    val accelerator: String,
 ) : SeparationModel {
 
     private val nInstruments = instruments.size
-    private val bytesPerSegment = SeparationModel.SEGMENT_FLOATS * 4
-
-    private val inputBuffer: ByteBuffer =
-        ByteBuffer.allocateDirect(bytesPerSegment).order(ByteOrder.nativeOrder())
-    private val outputBuffers: Array<ByteBuffer> = Array(nInstruments) {
-        ByteBuffer.allocateDirect(bytesPerSegment).order(ByteOrder.nativeOrder())
-    }
-
-    /** Accelerator actually in use: "gpu" or "cpu". */
-    val accelerator: String = if (gpuDelegate != null) "gpu" else "cpu"
 
     override fun run(input: FloatArray, outputs: Array<FloatArray>) {
         require(input.size == SeparationModel.SEGMENT_FLOATS) { "bad input size" }
-        inputBuffer.rewind()
-        inputBuffer.asFloatBuffer().put(input)
-
-        val targets = HashMap<Int, Any>(nInstruments)
+        require(outputs.size == nInstruments) { "expected $nInstruments output arrays" }
+        inputBuffer.writeFloat(input)
+        model.run(listOf(inputBuffer), outputBuffers, 0)
         for (i in 0 until nInstruments) {
-            outputBuffers[i].rewind()
-            targets[i] = outputBuffers[i]
-        }
-        interpreter.runForMultipleInputsOutputs(arrayOf<Any>(inputBuffer), targets)
-
-        for (i in 0 until nInstruments) {
-            outputBuffers[i].rewind()
-            outputBuffers[i].asFloatBuffer().get(outputs[i])
+            outputBuffers[i].readFloat().copyInto(outputs[i])
         }
     }
 
     override fun close() {
-        interpreter.close()
-        gpuDelegate?.close()
+        model.close()
+        environment.close()
     }
 
-    companion object {
-        val INPUT_SHAPE = intArrayOf(
-            1, SpleeterParams.SEGMENT_FRAMES, SpleeterParams.MODEL_BINS, SpleeterParams.CHANNELS
-        )
+    /** Which accelerator to try first. */
+    enum class Mode { CPU, GPU, AUTO }
 
+    companion object {
         fun fromAsset(
             context: Context,
             assetName: String,
             instruments: List<String>,
             threads: Int = 4,
-            useXnnpack: Boolean = false,
-            useGpu: Boolean = false,
-        ): LiteRtModel =
-            create(loadMapped(context, assetName), instruments, threads, useXnnpack, useGpu)
+            mode: Mode = Mode.AUTO,
+        ): LiteRtModel {
+            val current = Environment.create()
+            val gpu = if (mode == Mode.CPU) null else try {
+                CompiledModel.create(
+                    context.assets, assetName, options(Mode.GPU, threads), current,
+                )
+            } catch (e: Throwable) {
+                if (mode == Mode.GPU) {
+                    current.close()
+                    throw e
+                }
+                null
+            }
+            if (gpu != null) return wrap(gpu, current, instruments, "gpu")
+            return wrap(
+                CompiledModel.create(context.assets, assetName, options(Mode.CPU, threads), current),
+                current, instruments, "cpu",
+            )
+        }
 
         fun fromFile(
-            file: java.io.File,
+            file: File,
             instruments: List<String>,
             threads: Int = 4,
-            useXnnpack: Boolean = false,
-            useGpu: Boolean = false,
-        ): LiteRtModel =
-            create(mapFile(file), instruments, threads, useXnnpack, useGpu)
-
-        fun mapFile(file: java.io.File): MappedByteBuffer =
-            FileInputStream(file).use { stream ->
-                stream.channel.map(FileChannel.MapMode.READ_ONLY, 0, file.length())
-            }
-
-        fun create(
-            model: MappedByteBuffer,
-            instruments: List<String>,
-            threads: Int = 4,
-            useXnnpack: Boolean = false,
-            useGpu: Boolean = false,
+            mode: Mode = Mode.AUTO,
         ): LiteRtModel {
-            if (useGpu) {
-                // the delegate may be unsupported: fall back to CPU instead of failing
-                var delegate: GpuDelegate? = null
-                runCatching { delegate = GpuDelegate() }
-                    .onFailure { android.util.Log.w("LiteRtModel", "GpuDelegate() failed", it) }
-                if (delegate != null) {
-                    val withGpu = runCatching {
-                        Interpreter(
-                            model,
-                            Interpreter.Options().apply {
-                                addDelegate(delegate)
-                                setNumThreads(threads)
-                            },
-                        )
-                    }.onFailure {
-                        android.util.Log.w("LiteRtModel", "Interpreter(gpu) failed", it)
-                    }.getOrNull()
-                    if (withGpu != null) return LiteRtModel(withGpu, delegate, instruments)
-                    runCatching { delegate!!.close() }
-                    model.rewind()
+            val current = Environment.create()
+            val gpu = if (mode == Mode.CPU) null else try {
+                CompiledModel.create(file.absolutePath, options(Mode.GPU, threads), current)
+            } catch (e: Throwable) {
+                if (mode == Mode.GPU) {
+                    current.close()
+                    throw e
                 }
+                null
             }
-            val interpreter = Interpreter(
-                model,
-                Interpreter.Options().apply {
-                    setNumThreads(threads)
-                    // Measured on Galaxy S24 Ultra: XNNPACK 938 ms/segment vs
-                    // TFLite's own kernels 333 ms/segment for this model.
-                    setUseXNNPACK(useXnnpack)
-                },
+            if (gpu != null) return wrap(gpu, current, instruments, "gpu")
+            return wrap(
+                CompiledModel.create(file.absolutePath, options(Mode.CPU, threads), current),
+                current, instruments, "cpu",
             )
-            return LiteRtModel(interpreter, null, instruments)
         }
 
-        fun loadMapped(context: Context, assetName: String): MappedByteBuffer {
-            context.assets.openFd(assetName).use { afd ->
-                FileInputStream(afd.fileDescriptor).use { stream ->
-                    return stream.channel.map(
-                        FileChannel.MapMode.READ_ONLY,
-                        afd.startOffset,
-                        afd.declaredLength,
+        private fun wrap(
+            model: CompiledModel,
+            environment: Environment,
+            instruments: List<String>,
+            accelerator: String,
+        ): LiteRtModel = LiteRtModel(
+            model = model,
+            environment = environment,
+            inputBuffer = model.createInputBuffers()[0],
+            outputBuffers = model.createOutputBuffers(),
+            instruments = instruments,
+            accelerator = accelerator,
+        )
+
+        private fun options(mode: Mode, threads: Int): CompiledModel.Options =
+            when (mode) {
+                Mode.CPU -> CompiledModel.Options(Accelerator.CPU).apply {
+                    cpuOptions = CompiledModel.CpuOptions(numThreads = threads)
+                }
+                // FP32 keeps the GPU result bit-comparable with the CPU path
+                // (measured 130 dB agreement) for 60 ms/segment instead of
+                // 42 ms; FP16 was 50 dB, i.e. audibly different artifacts.
+                Mode.GPU -> CompiledModel.Options(Accelerator.GPU).apply {
+                    gpuOptions = CompiledModel.GpuOptions(
+                        precision = CompiledModel.GpuOptions.Precision.FP32,
+                        backend = CompiledModel.GpuOptions.Backend.OPENCL,
                     )
                 }
+                Mode.AUTO -> options(Mode.CPU, threads)
             }
-        }
     }
 }

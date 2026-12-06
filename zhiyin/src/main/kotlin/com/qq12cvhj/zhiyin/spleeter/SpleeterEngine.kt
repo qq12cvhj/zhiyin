@@ -176,6 +176,11 @@ class SpleeterEngine(
         val carry = Array(nInstruments) { FloatArray(carryLength * SpleeterParams.CHANNELS) }
         val pcm = FloatArray(span * SpleeterParams.CHANNELS)
         val audio = StereoAudio(FloatArray(span), FloatArray(span))
+        var tStft = 0L
+        var tModel = 0L
+        var tMask = 0L
+        var tInverse = 0L
+        var tOverlap = 0L
 
         for (s in 0 until segments) {
             val startFrame = s * SpleeterParams.SEGMENT_FRAMES
@@ -188,15 +193,25 @@ class SpleeterEngine(
                 audio.right[t] = pcm[2 * t + 1]
             }
 
+            var t = System.nanoTime()
             computeSpectraBuffered(audio, startFrame, base, re, im, magnitude)
+            tStft += System.nanoTime() - t
+            t = System.nanoTime()
             model.run(magnitude, modelOut)
+            tModel += System.nanoTime() - t
+            t = System.nanoTime()
             fillSumOfSquares(modelOut, sumSq)
+            tMask += System.nanoTime() - t
 
             for (i in 0 until nInstruments) {
+                t = System.nanoTime()
                 maskedInverseFrames(re, im, modelOut[i], sumSq)
+                tInverse += System.nanoTime() - t
+                t = System.nanoTime()
                 java.util.Arrays.fill(acc[i], 0f)
                 if (s > 0) System.arraycopy(carry[i], 0, acc[i], 0, carry[i].size)
                 overlapAddInto(startFrame, acc[i], base)
+                tOverlap += System.nanoTime() - t
             }
 
             // everything below the next segment's base is final
@@ -225,6 +240,9 @@ class SpleeterEngine(
             }
             progress((s + 1).toFloat() / segments)
         }
+        lastTimings = PhaseTimings(
+            tStft / 1e6, 0.0, tModel / 1e6, tMask / 1e6, tInverse / 1e6, tOverlap / 1e6,
+        )
     }
 
     /** Input samples spanned by one segment's output. */

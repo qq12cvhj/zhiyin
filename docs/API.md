@@ -23,6 +23,7 @@ object Zhiyin {
         backend: Backend = Backend.SPLEETER,
         decoder: Decoder = Decoder.MEDIA_CODEC,
         vocalsOutputPath: String? = null,
+        accelerator: Accelerator = Accelerator.AUTO,
         listener: ProgressListener? = null,
     ): Boolean
 }
@@ -35,6 +36,7 @@ object Zhiyin {
 | `backend` | `SPLEETER` (2 stems, bundled model) or `DEMUCS` (4 stems, external model) |
 | `decoder` | `MEDIA_CODEC` (platform) or `FFMPEG` (RxFFmpeg, no fallback on failure) |
 | `vocalsOutputPath` | optional: also write the isolated vocal here |
+| `accelerator` | `AUTO` / `CPU` / `GPU` (see §3) |
 | `listener` | optional progress callback (see §4) |
 
 ```kotlin
@@ -106,7 +108,29 @@ Zhiyin.stream().use { s ->
 
 ---
 
-## 3. Decoders
+## 3. Accelerators
+
+```kotlin
+enum class Accelerator { AUTO, CPU, GPU }
+```
+
+`Zhiyin.extract(..., accelerator = Accelerator.AUTO)` and
+`Zhiyin.stream(accelerator = ...)`. Only the Spleeter backend honours it; Demucs
+runs on ONNX Runtime and is unaffected.
+
+- `AUTO` (default) — try the GPU delegate, fall back to CPU when the device has
+  no working one. On a Galaxy S24 Ultra the model segment drops from 314 ms to
+  64 ms.
+- `CPU` — 4 threads, lowest power, no GPU warm-up (0.49 s versus 0.83 s).
+- `GPU` — forces the GPU and throws instead of silently falling back, so a
+  benchmark cannot accidentally measure the CPU path.
+
+GPU precision is fixed at FP32. FP16 is 30 ms per segment faster but only agrees
+with the CPU output to 50 dB instead of 130 dB, which is audible.
+
+---
+
+## 4. Decoders
 
 ```kotlin
 enum class Decoder { MEDIA_CODEC, FFMPEG }
@@ -119,7 +143,7 @@ enum class Decoder { MEDIA_CODEC, FFMPEG }
 
 ---
 
-## 4. Progress
+## 5. Progress
 
 ```kotlin
 enum class Stage { DECODING, LOADING, SEPARATING, DONE }
@@ -150,7 +174,7 @@ only show one or two steps.
 
 ---
 
-## 5. Backends and model placement
+## 6. Backends and model placement
 
 ```kotlin
 enum class Backend { SPLEETER, DEMUCS }
@@ -168,7 +192,7 @@ non-vocal stems are summed, which is what `StemRouter` does for every backend.
 
 ---
 
-## 6. Internal layout (not public)
+## 7. Internal layout (not public)
 
 ```
 :zhiyin    the only library module
