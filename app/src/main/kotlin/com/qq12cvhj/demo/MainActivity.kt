@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
@@ -25,6 +26,7 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.Spinner
 import android.widget.TextView
+import com.qq12cvhj.zhiyin.Accelerator
 import com.qq12cvhj.zhiyin.Backend
 import com.qq12cvhj.zhiyin.Decoder
 import com.qq12cvhj.zhiyin.Zhiyin
@@ -48,6 +50,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var spinner: Spinner
+    private lateinit var useGpu: CheckBox
     private lateinit var play: Button
     private lateinit var playVocals: Button
     private lateinit var stop: Button
@@ -85,7 +88,7 @@ class MainActivity : Activity() {
         backendGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
         val spleeter = RadioButton(this).apply {
             id = View.generateViewId()
-            text = "Spleeter 2stems · 约 20× 实时"
+            text = "Spleeter 2stems · 约 15× 实时（CPU）/ 40× （GPU）"
             isChecked = true
             setOnCheckedChangeListener { _, c -> if (c) backend = Backend.SPLEETER }
         }
@@ -112,8 +115,15 @@ class MainActivity : Activity() {
             textSize = 13f
             setTextColor(Color.DKGRAY)
         }
+        useGpu = CheckBox(this).apply {
+            text = "GPU 加速"
+            textSize = 13f
+            setTextColor(Color.DKGRAY)
+            isChecked = true          // Accelerator.AUTO: GPU when the device has one
+        }
         options.addView(withVocals)
         options.addView(useFfmpeg)
+        options.addView(useGpu)
         root.addView(options)
 
         root.addView(TextView(this).apply {
@@ -263,6 +273,7 @@ class MainActivity : Activity() {
 
         val wantVocals = withVocals.isChecked
         val decoder = if (useFfmpeg.isChecked) Decoder.FFMPEG else Decoder.MEDIA_CODEC
+        val accelerator = if (useGpu.isChecked) Accelerator.AUTO else Accelerator.CPU
         val vocalsOut = if (wantVocals) File(filesDir, "vocals-${name.hashCode()}.wav") else null
         val t0 = System.currentTimeMillis()
         val ok = Zhiyin.extract(
@@ -271,6 +282,7 @@ class MainActivity : Activity() {
             backend = selected,
             decoder = decoder,
             vocalsOutputPath = vocalsOut?.absolutePath,
+            accelerator = accelerator,
         ) { stage, fraction ->
             val now = SystemClock.elapsedRealtime()
             ui.post { renderProgress(stage, fraction, now) }
@@ -286,10 +298,31 @@ class MainActivity : Activity() {
             animator?.cancel()
             progress.isIndeterminate = false
             progress.progress = if (ok) 100 else 0
-            setBusy(false, if (ok) "完成 · ${selected.name.lowercase()} · 用时 %.1f 秒 · %s"
-                .format(ms / 1000.0, name) else "失败")
+            if (ok) {
+                val secs = durationSeconds(inputPath)
+                val speed = if (secs > 0) " · 约 %.0f× 实时".format(secs / (ms / 1000.0)) else ""
+                setBusy(false, "完成 · %s · 用时 %.1f 秒%s · %s".format(
+                    selected.name.lowercase(), ms / 1000.0, speed, name,
+                ))
+            } else {
+                setBusy(false, "失败")
+            }
             play.isEnabled = ok
             playVocals.isEnabled = vocalsFile != null
+        }
+    }
+
+    /** Track length in seconds, for the realtime factor shown when done. */
+    private fun durationSeconds(path: String): Double {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(path)
+            (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L) / 1000.0
+        } catch (e: Exception) {
+            0.0
+        } finally {
+            retriever.release()
         }
     }
 
