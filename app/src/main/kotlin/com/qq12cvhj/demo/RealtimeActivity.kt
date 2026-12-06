@@ -16,9 +16,11 @@ import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.qq12cvhj.zhiyin.Accelerator
 import com.qq12cvhj.zhiyin.Zhiyin
 import com.qq12cvhj.zhiyin.ZhiyinStream
 import java.util.concurrent.LinkedBlockingQueue
@@ -58,6 +60,7 @@ class RealtimeActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var metrics: TextView
+    private lateinit var useGpu: CheckBox
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
 
@@ -85,6 +88,14 @@ class RealtimeActivity : Activity() {
             setTextColor(Color.DKGRAY)
             setPadding(0, pad / 4, 0, pad)
         })
+
+        useGpu = CheckBox(this).apply {
+            text = "GPU 加速（不改变延迟，只是省 CPU / 省电）"
+            textSize = 13f
+            setTextColor(Color.DKGRAY)
+            isChecked = true
+        }
+        root.addView(useGpu)
 
         status = TextView(this).apply {
             text = "未开始"
@@ -159,7 +170,9 @@ class RealtimeActivity : Activity() {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
-        val s = Zhiyin.stream()
+        val accelerator = if (useGpu.isChecked) Accelerator.AUTO else Accelerator.CPU
+        val s = Zhiyin.stream(accelerator)
+        useGpu.isEnabled = false
         stream = s
         record = rec
         track = tr
@@ -171,7 +184,7 @@ class RealtimeActivity : Activity() {
         tr.play()
         startButton.isEnabled = false
         stopButton.isEnabled = true
-        status.text = "录音中… 等第一段（约 ${s.latencyMs / 1000} 秒）"
+        status.text = "录音中 · ${s.accelerator.uppercase()} · 等第一段（约 ${s.latencyMs / 1000} 秒）"
 
         startCapture(rec, rate)
         startProcessing(s)
@@ -291,6 +304,7 @@ class RealtimeActivity : Activity() {
             ui.post {
                 startButton.isEnabled = true
                 stopButton.isEnabled = false
+                useGpu.isEnabled = true
                 status.text = "已停止 · 输入 %.1f 秒 / 输出 %.1f 秒"
                     .format(fed / 44_100.0, produced / 44_100.0)
             }

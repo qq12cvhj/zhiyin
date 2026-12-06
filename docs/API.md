@@ -58,13 +58,14 @@ Peak memory is independent of the track length (about 60 MB).
 
 ```kotlin
 object Zhiyin {
-    fun stream(): ZhiyinStream
+    fun stream(accelerator: Accelerator = Accelerator.AUTO): ZhiyinStream
 }
 
 class ZhiyinStream : Closeable {
     val sampleRate: Int   // 44100
     val channels: Int     // 2
     val latencyMs: Int    // ~11 900, one 512-frame window
+    val accelerator: String   // "gpu" or "cpu", what AUTO actually picked
 
     /** Feed [frames] stereo frames (frames * 2 floats). Returns the BGM that
      *  became final, or null when nothing is ready yet. */
@@ -105,6 +106,11 @@ Zhiyin.stream().use { s ->
 - Measured throughput: 30 s of audio consumed in 2.77 s (≈ 10.8× realtime).
 - **The streaming output is bit-identical to the offline output** (same segment
   order, same window, same overlap-add); the JVM test asserts `maxDiff = 0.0`.
+- `accelerator` works exactly as in §3. It does **not** change `latencyMs`: that
+  latency is the model's receptive field (one 11.9 s window), not compute time.
+  GPU only lowers the CPU cost of each segment (64 ms versus 314 ms) and with it
+  battery drain and heat during a long live session; both are far faster than
+  realtime, so audio never starves.
 
 ---
 

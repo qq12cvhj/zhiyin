@@ -152,8 +152,12 @@ object Zhiyin {
      */
     fun stream(accelerator: Accelerator = Accelerator.AUTO): ZhiyinStream {
         val context = requireContext()
-        val engine = SpleeterEngine(newModel(context, accelerator), threads = 4)
-        return ZhiyinStream(StreamingSeparator(engine, intArrayOf(BACKGROUND_STEM)))
+        val model = newModel(context, accelerator)
+        val engine = SpleeterEngine(model, threads = 4)
+        return ZhiyinStream(
+            StreamingSeparator(engine, intArrayOf(BACKGROUND_STEM)),
+            model.accelerator,
+        )
     }
 
     /** True when [backend] can run (its model is available). */
@@ -201,6 +205,8 @@ private object DiscardSink : StemSink {
  */
 class ZhiyinStream internal constructor(
     private val core: StreamingSeparator,
+    /** Compute unit actually in use: `"gpu"` or `"cpu"` (AUTO may fall back). */
+    val accelerator: String,
 ) : Closeable {
 
     val sampleRate: Int get() = core.sampleRate

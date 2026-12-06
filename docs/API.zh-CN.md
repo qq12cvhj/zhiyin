@@ -56,13 +56,14 @@ val ok2 = Zhiyin.extract(
 
 ```kotlin
 object Zhiyin {
-    fun stream(): ZhiyinStream
+    fun stream(accelerator: Accelerator = Accelerator.AUTO): ZhiyinStream
 }
 
 class ZhiyinStream : Closeable {
     val sampleRate: Int   // 44100
     val channels: Int     // 2
-    val latencyMs: Int    // 约 11888，一个 512 帧窗口
+    val latencyMs: Int        // 约 11888，一个 512 帧窗口
+    val accelerator: String   // "gpu" 或 "cpu"，AUTO 实际选中的
 
     /** 喂入 [frames] 帧立体声（frames*2 个 float）。
      *  返回本次"已确定"的 BGM，还没凑够窗口时返回 null。 */
