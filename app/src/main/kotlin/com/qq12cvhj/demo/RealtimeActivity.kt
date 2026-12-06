@@ -34,12 +34,19 @@ import java.util.concurrent.atomic.AtomicLong
  *
  *   capture thread  AudioRecord -> stereo -> captureQueue
  *   process thread  captureQueue -> ZhiyinStream.write -> playQueue
- *   play thread     playQueue -> AudioTrack (WRITE_BLOCKING)
+ *   play thread     playQueue -> AudioTrack (WRITE_NON_BLOCKING)
  *
  * Merging capture and playback into one thread stalls the microphone for the
  * whole duration of a chunk, which is exactly what made it stutter.
+ *
+ * All state transitions go through [State]; only one thread may tear the
+ * pipeline down at a time and the workers exit on [closing], not on the old
+ * `running` flag. The playback queue is capped at two chunks and drops the
+ * oldest one: a live monitor must never accumulate latency.
  */
 class RealtimeActivity : Activity() {
+
+    private enum class State { IDLE, STARTING, RUNNING, STOPPING }
 
     private val ui = Handler(Looper.getMainLooper())
     private var stream: ZhiyinStream? = null
@@ -51,9 +58,14 @@ class RealtimeActivity : Activity() {
     private var playThread: Thread? = null
 
     private val captureQueue = LinkedBlockingQueue<FloatArray>(128)
-    private val playQueue = LinkedBlockingQueue<FloatArray>(8)
+    // two chunks max: an 8 deep queue could hold 95 s of audio, so playback
+    // fell further and further behind and stop() could never drain it
+    private val playQueue = LinkedBlockingQueue<FloatArray>(2)
 
-    @Volatile private var running = false
+    @Volatile private var state = State.IDLE
+
+    /** Set before joining the workers so a blocked AudioTrack write can bail out. */
+    @Volatile private var closing = false
     private val fedFrames = AtomicLong()
     private val producedFrames = AtomicLong()
     private val droppedFrames = AtomicLong()
@@ -128,78 +140,113 @@ class RealtimeActivity : Activity() {
     }
 
     private fun start() {
+        if (state != State.IDLE) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
             return
         }
-        val rate = 44_100
-        val minBuf = AudioRecord.getMinBufferSize(
-            rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT
-        )
-        if (minBuf <= 0) {
-            status.text = "设备不支持 44.1k float 录音（minBufferSize=$minBuf）"
-            return
-        }
-        // one second of mono float: absorbs the ~0.6 s model burst per segment
-        val rec = AudioRecord(
-            MediaRecorder.AudioSource.MIC, rate,
-            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT,
-            maxOf(minBuf, rate * 4),
-        )
-        if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            status.text = "AudioRecord 初始化失败"
-            rec.release()
-            return
-        }
-
-        val tr = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                    .setSampleRate(rate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                    .build()
-            )
-            .setBufferSizeInBytes(rate * 4 * 2)
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
-
-        val accelerator = if (useGpu.isChecked) Accelerator.AUTO else Accelerator.CPU
-        val s = Zhiyin.stream(accelerator)
-        useGpu.isEnabled = false
-        stream = s
-        record = rec
-        track = tr
-        fedFrames.set(0); producedFrames.set(0); droppedFrames.set(0)
-        captureQueue.clear(); playQueue.clear()
-        running = true
-
-        rec.startRecording()
-        tr.play()
+        // Creating the model costs ~0.5 s on CPU and ~0.8 s on GPU; doing it on
+        // the UI thread froze the screen right after the tap.
+        Log.i(TAG, "start(): state=$state gpu=${useGpu.isChecked}")
+        state = State.STARTING
         startButton.isEnabled = false
-        stopButton.isEnabled = true
-        status.text = "录音中 · ${s.accelerator.uppercase()} · 等第一段（约 ${s.latencyMs / 1000} 秒）"
+        useGpu.isEnabled = false
+        status.text = "初始化中…（模型 + 音频设备）"
+        val accelerator = if (useGpu.isChecked) Accelerator.AUTO else Accelerator.CPU
 
-        startCapture(rec, rate)
-        startProcessing(s)
-        startPlayback(tr)
-        metricsLoop()
+        Thread(Runnable {
+            try {
+                val rate = 44_100
+                val minBuf = AudioRecord.getMinBufferSize(
+                    rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT
+                )
+                if (minBuf <= 0) {
+                    fail("设备不支持 44.1k float 录音（minBufferSize=$minBuf）")
+                    return@Runnable
+                }
+                // one second of mono float: absorbs the per-segment model burst
+                val rec = AudioRecord(
+                    MediaRecorder.AudioSource.MIC, rate,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT,
+                    maxOf(minBuf, rate * 4),
+                )
+                if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                    rec.release()
+                    fail("AudioRecord 初始化失败")
+                    return@Runnable
+                }
+                val tr = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .setSampleRate(rate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(rate * 4 * 2)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+
+                val s = Zhiyin.stream(accelerator)
+
+                record = rec
+                track = tr
+                stream = s
+                fedFrames.set(0); producedFrames.set(0); droppedFrames.set(0)
+                captureQueue.clear(); playQueue.clear()
+
+                closing = false
+                rec.startRecording()
+                tr.play()
+                // must be RUNNING before the workers start, or they exit at once
+                state = State.RUNNING
+                ui.post {
+                    startButton.isEnabled = false
+                    stopButton.isEnabled = true
+                    status.text = "录音中 · ${s.accelerator.uppercase()} · " +
+                            "等第一段（约 ${s.latencyMs / 1000} 秒）"
+                }
+                startCapture(rec)
+                startProcessing(s)
+                startPlayback(tr)
+                metricsLoop()
+            } catch (t: Throwable) {
+                Log.e(TAG, "start failed", t)
+                fail("启动失败：${t.message}")
+            }
+        }, "realtime-start").start()
     }
 
-    private fun startCapture(rec: AudioRecord, rate: Int) {
-        captureThread = Thread {
+    private fun fail(message: String) {
+        releaseAll()
+        state = State.IDLE
+        ui.post {
+            startButton.isEnabled = true
+            stopButton.isEnabled = false
+            useGpu.isEnabled = true
+            status.text = message
+        }
+    }
+
+    private fun startCapture(rec: AudioRecord) {
+        captureThread = Thread(Runnable {
             val mono = FloatArray(1024)
             val stereo = FloatArray(1024 * 2)
             try {
-                while (running) {
+                while (state == State.RUNNING) {
                     val n = rec.read(mono, 0, mono.size, AudioRecord.READ_BLOCKING)
-                    if (n <= 0) continue
+                    if (n <= 0) {
+                        // a released or misconfigured recorder returns 0 forever;
+                        // spin-free wait so the loop cannot burn a core
+                        Thread.sleep(10)
+                        continue
+                    }
                     for (i in 0 until n) {
                         val v = mono[i]
                         stereo[2 * i] = v
@@ -214,51 +261,56 @@ class RealtimeActivity : Activity() {
             } catch (t: Throwable) {
                 Log.e(TAG, "capture failed", t)
             }
-        }.apply { name = "mic-capture"; start() }
+        }, "mic-capture").also { it.start() }
     }
 
     private fun startProcessing(s: ZhiyinStream) {
-        processThread = Thread {
+        processThread = Thread(Runnable {
             try {
-                while (running || captureQueue.isNotEmpty()) {
+                while (state == State.RUNNING || captureQueue.isNotEmpty()) {
                     val chunk = captureQueue.poll(100, TimeUnit.MILLISECONDS) ?: continue
                     val bgm = s.write(chunk, chunk.size / 2)
-                    if (bgm != null) {
+                    if (bgm != null && bgm.isNotEmpty()) {
                         producedFrames.addAndGet((bgm.size / 2).toLong())
-                        playQueue.put(bgm)
+                        if (!playQueue.offer(bgm)) {
+                            playQueue.poll()      // drop the oldest: stay live
+                            playQueue.offer(bgm)
+                        }
                     }
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "processing failed", t)
                 ui.post { status.text = "推理出错：${t.message}" }
             }
-        }.apply { name = "stream-process"; start() }
+        }, "stream-process").also { it.start() }
     }
 
     private fun startPlayback(tr: AudioTrack) {
-        playThread = Thread {
+        playThread = Thread(Runnable {
             try {
-                while (true) {
-                    val chunk = playQueue.poll(200, TimeUnit.MILLISECONDS)
-                        ?: if (running) continue else break
-                    if (chunk.isEmpty()) break          // poison pill
+                while (!closing) {
+                    val chunk = playQueue.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                    if (chunk.isEmpty()) break
                     var off = 0
-                    while (off < chunk.size) {
-                        val w = tr.write(chunk, off, chunk.size - off, AudioTrack.WRITE_BLOCKING)
-                        if (w <= 0) break
-                        off += w
+                    while (off < chunk.size && !closing) {
+                        // NON_BLOCKING + a short sleep instead of WRITE_BLOCKING:
+                        // a blocking write cannot be interrupted, so teardown
+                        // used to release the track under it and throw
+                        // "Unable to retrieve AudioTrack pointer for write()"
+                        val w = tr.write(chunk, off, chunk.size - off, AudioTrack.WRITE_NON_BLOCKING)
+                        if (w > 0) off += w else Thread.sleep(5)
                     }
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "playback failed", t)
             }
-        }.apply { name = "bgm-play"; start() }
+        }, "bgm-play").also { it.start() }
     }
 
     private fun metricsLoop() {
         ui.postDelayed(object : Runnable {
             override fun run() {
-                if (!running) return
+                if (state != State.RUNNING) return
                 val fed = fedFrames.get()
                 val produced = producedFrames.get()
                 val dropped = droppedFrames.get()
@@ -271,36 +323,37 @@ class RealtimeActivity : Activity() {
     }
 
     private fun stop() {
-        if (!running && stream == null) return
-        running = false
+        // STARTING is included so a stop during model load still tears down
+        Log.i(TAG, "stop(): state=$state")
+        if (state != State.RUNNING && state != State.STARTING) return
+        state = State.STOPPING
+        closing = true
         status.text = "收尾中…"
         startButton.isEnabled = false
         stopButton.isEnabled = false
 
         // never join/cleanup on the UI thread: the play queue may hold ~12 s
-        Thread {
+        Thread(Runnable {
             runCatching {
                 captureThread?.join(1000)
                 processThread?.join(3000)
                 captureThread = null
                 processThread = null
 
-                stream?.finish()?.let { if (it.isNotEmpty()) playQueue.put(it) }
-                playQueue.put(FloatArray(0))
-                playThread?.join(20_000)
+                // a live monitor stops immediately: drop whatever is queued
+                // (up to 24 s of stale audio) instead of playing it out. The
+                // old code tried to flush the tail into an abandoned queue and
+                // then released the AudioTrack under a blocked write.
+                playQueue.clear()
+                playThread?.join(2_000)
                 playThread = null
             }.onFailure { Log.w(TAG, "stop failed", it) }
 
-            runCatching { record?.stop() }
-            record?.runCatching { release() }
-            record = null
-            runCatching { stream?.close() }
-            stream = null
-            track?.runCatching { stop(); release() }
-            track = null
+            releaseAll()
 
             val fed = fedFrames.get()
             val produced = producedFrames.get()
+            state = State.IDLE
             ui.post {
                 startButton.isEnabled = true
                 stopButton.isEnabled = false
@@ -308,7 +361,17 @@ class RealtimeActivity : Activity() {
                 status.text = "已停止 · 输入 %.1f 秒 / 输出 %.1f 秒"
                     .format(fed / 44_100.0, produced / 44_100.0)
             }
-        }.apply { name = "realtime-stop"; start() }
+        }, "realtime-stop").start()
+    }
+
+    private fun releaseAll() {
+        runCatching { record?.stop() }
+        record?.runCatching { release() }
+        record = null
+        runCatching { stream?.close() }
+        stream = null
+        track?.runCatching { stop(); release() }
+        track = null
     }
 
     override fun onRequestPermissionsResult(
@@ -322,7 +385,7 @@ class RealtimeActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (running) stop()
+        if (state == State.RUNNING || state == State.STARTING) stop()
         super.onDestroy()
     }
 
